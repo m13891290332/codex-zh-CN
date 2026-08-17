@@ -960,7 +960,7 @@ function patchZhBundle(content, menuTitleMap) {
     additions.push(`"${key}":\`${value.replace(/\\/g, "\\\\").replace(/`/g, "\\`")}\``);
   }
   if (additions.length === 0) return { buffer: content, count: 0 };
-  const insertAt = text.lastIndexOf("};export");
+  const insertAt = findZhBundleInsertAt(text, Object.keys(menuTitleMap));
   if (insertAt < 0) throw new Error("无法定位 zh-CN bundle 导出位置。");
   const prefix = additions.length > 0 ? "," : "";
   text =
@@ -969,6 +969,57 @@ function patchZhBundle(content, menuTitleMap) {
     additions.join(",") +
     text.slice(insertAt);
   return { buffer: Buffer.from(text, "utf8"), count: additions.length };
+}
+
+function findZhBundleInsertAt(text, keys) {
+  const exportBoundaryMatches = [...text.matchAll(/}\s*;?\s*export\b/g)];
+  if (exportBoundaryMatches.length > 0) {
+    return exportBoundaryMatches[exportBoundaryMatches.length - 1].index;
+  }
+
+  for (const key of keys) {
+    const keyPos = text.indexOf(`"${key}":`);
+    if (keyPos < 0) continue;
+    const objectStart = text.lastIndexOf("{", keyPos);
+    if (objectStart < 0) continue;
+    const objectEnd = findObjectEnd(text, objectStart);
+    if (objectEnd > objectStart) return objectEnd;
+  }
+  return -1;
+}
+
+function findObjectEnd(text, objectStart) {
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = objectStart; i < text.length; i += 1) {
+    const ch = text[i];
+    if (quote) {
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "{") {
+      depth += 1;
+      continue;
+    }
+    if (ch === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
 }
 
 function setCodexLocale() {
